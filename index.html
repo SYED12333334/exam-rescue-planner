@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exam Rescue Planner</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0 auto;max-width:600px;padding:20px;background:#e8f1f5;color:#10324a;font:16px 'Bricolage Grotesque',sans-serif}
+h1{font-size:2.4rem;line-height:1;margin:10px 0;border-bottom:8px dashed #e8541e;padding-bottom:12px}
+input,button{font:inherit;padding:10px;border:2px solid #10324a;border-radius:6px;box-sizing:border-box}
+input{width:100%;margin:4px 0 10px;background:#fff}
+button{background:#e8541e;color:#fff;font-weight:600;cursor:pointer}
+.plain{background:none;color:#10324a}
+section{background:#fff;border-radius:10px;padding:4px 16px;margin:12px 0}
+label.task{display:block;padding:8px 0}
+.task input{width:auto;margin-right:8px}
+.done{text-decoration:line-through;opacity:.5}
+#alert{font-weight:600}
+</style>
+</head>
+<body>
+<h1>Exam Rescue Planner</h1>
+<p>Add your exams and get a daily study plan. Miss a day and it reshuffles itself.</p>
+<form id="form">
+<label>Subject <input id="name" required></label>
+<label>Exam date <input id="date" type="date" required></label>
+<label>Units to study <input id="units" type="number" min="1" max="50" required></label>
+<button>Add exam</button> <button type="button" class="plain" id="sample">Try a sample</button>
+</form>
+<p><label>Most units you can study in a day <input id="limit" type="number" min="1" value="3"></label></p>
+<p id="alert" role="status"></p>
+<div id="subjects"></div>
+<div id="plan"></div>
+<script>
+const $ = id => document.getElementById(id);
+const key = d => d.toLocaleDateString('en-CA');
+const after = n => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()+n); return d; };
+let data = {subjects:[], limit:3};
+try { data = JSON.parse(localStorage.rescue) || data; } catch(e) {}
+$('limit').value = data.limit;
+
+function el(tag, text, parent) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+
+function draw() {
+  try { localStorage.rescue = JSON.stringify(data); } catch(e) {}
+  const today = key(after(0));
+  $('subjects').textContent = $('plan').textContent = $('alert').textContent = '';
+  let queue = [], peak = 0;
+  [...data.subjects].sort((a,b) => a.date.localeCompare(b.date)).forEach(s => {
+    const days = Math.round((new Date(s.date+'T00:00') - after(0)) / 864e5);
+    const row = el('p', `${s.name}: exam ${s.date}, ${Object.keys(s.done).length}/${s.units} done ${days<0?'(over) ':''}`, $('subjects'));
+    const x = el('button', 'Remove', row);
+    x.className = 'plain';
+    x.onclick = () => { data.subjects.splice(data.subjects.indexOf(s),1); draw(); };
+    if (days < 0) return;
+    for (let u=1; u<=s.units; u++)
+      if (!s.done[u] || s.done[u]===today) queue.push({s, u, days: Math.max(days,1)});
+  });
+  for (let day=0; queue.length; day++) {
+    // smallest daily pace that still meets every exam date
+    let need = 0;
+    queue.forEach((t,i) => need = Math.max(need, Math.ceil((i+1) / Math.max(t.days-day,1))));
+    peak = Math.max(peak, need);
+    const box = el('section', '', $('plan'));
+    el('h3', day ? after(day).toDateString() : 'Today', box);
+    queue.splice(0, need).forEach(t => {
+      const l = el('label', '', box);
+      l.className = 'task' + (t.s.done[t.u] ? ' done' : '');
+      const c = el('input', '', l);
+      c.type = 'checkbox';
+      c.checked = !!t.s.done[t.u];
+      c.onchange = () => { c.checked ? t.s.done[t.u] = today : delete t.s.done[t.u]; draw(); };
+      l.append(`${t.s.name}, unit ${t.u}`);
+    });
+  }
+  if (peak) $('alert').textContent = peak > data.limit
+    ? `Rescue needed: you must do ${peak} units a day, above your limit of ${data.limit}. Start with the most important topics.`
+    : `On track: at most ${peak} units a day.`;
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  data.subjects.push({name:$('name').value, date:$('date').value, units:+$('units').value, done:{}});
+  e.target.reset();
+  draw();
+};
+$('limit').onchange = () => { data.limit = +$('limit').value || 3; draw(); };
+$('sample').onclick = () => {
+  data.subjects = [['Income Tax',4,5],['Web Technology',6,5],['Economics',9,4]]
+    .map(([name,n,units]) => ({name, date:key(after(n)), units, done:{}}));
+  draw();
+};
+$('date').min = key(after(0));
+draw();
+</script>
+</body>
+</html>
